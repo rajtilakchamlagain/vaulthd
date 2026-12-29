@@ -116,54 +116,72 @@ export default function App() {
     }
   }, []);
 
-  // Health check + initial data + SSE subscription
+  // Health check with automatic retry + initial data + SSE subscription
   useEffect(() => {
     let cleanupEvents: (() => void) | undefined;
+    let retryTimer: number | undefined;
+    let cancelled = false;
+    let attempts = 0;
 
-    api
-      .health()
-      .then((res) => {
-        setBackendOnline(true);
-        setFfmpegAvailable(res.ffmpeg_available);
-        setAdminConfigured(Boolean(res.admin_bypass_configured));
-        refreshGallery();
+    const connect = () => {
+      api
+        .health()
+        .then((res) => {
+          if (cancelled) return;
+          setBackendOnline(true);
+          setFfmpegAvailable(res.ffmpeg_available);
+          setAdminConfigured(Boolean(res.admin_bypass_configured));
+          refreshGallery();
 
-        cleanupEvents = api.subscribeEvents({
-          onSnapshot: (snapshot) => setTasks(snapshot),
-          onTaskUpdate: (updated) => {
-            setTasks((prev) => {
-              const idx = prev.findIndex((t) => t.task_id === updated.task_id);
-              if (idx === -1) return [updated, ...prev];
-              const copy = [...prev];
-              copy[idx] = updated;
-              return copy;
-            });
-          },
-          onGalleryUpdated: (item) => {
-            refreshGallery();
-            pushToast('success', 'Saved to Gallery', `${item.title} (${item.quality_label})`);
-            if (autoSaveRef.current) {
-              triggerBrowserDownload(item.download_url, item.filename);
-            }
-          },
-          onTasksCleared: () => {
-            setTasks((prev) =>
-              prev.filter(
-                (t) =>
-                  t.status === 'queued' ||
-                  t.status === 'fetching' ||
-                  t.status === 'downloading' ||
-                  t.status === 'merging'
-              )
-            );
-          },
+          cleanupEvents = api.subscribeEvents({
+            onSnapshot: (snapshot) => {
+              setBackendOnline(true);
+              setTasks(snapshot);
+            },
+            onTaskUpdate: (updated) => {
+              setTasks((prev) => {
+                const idx = prev.findIndex((t) => t.task_id === updated.task_id);
+                if (idx === -1) return [updated, ...prev];
+                const copy = [...prev];
+                copy[idx] = updated;
+                return copy;
+              });
+            },
+            onGalleryUpdated: (item) => {
+              refreshGallery();
+              pushToast('success', 'Saved to Gallery', `${item.title} (${item.quality_label})`);
+              if (autoSaveRef.current) {
+                triggerBrowserDownload(item.download_url, item.filename);
+              }
+            },
+            onTasksCleared: () => {
+              setTasks((prev) =>
+                prev.filter(
+                  (t) =>
+                    t.status === 'queued' ||
+                    t.status === 'fetching' ||
+                    t.status === 'downloading' ||
+                    t.status === 'merging'
+                )
+              );
+            },
+          });
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setBackendOnline(false);
+          if (attempts < 6) {
+            attempts += 1;
+            retryTimer = window.setTimeout(connect, 4000);
+          }
         });
-      })
-      .catch(() => {
-        setBackendOnline(false);
-      });
+    };
+
+    connect();
 
     return () => {
+      cancelled = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
       cleanupEvents?.();
       toastTimers.current.forEach((id) => window.clearTimeout(id));
     };
@@ -189,6 +207,7 @@ export default function App() {
     setActiveTab('discover');
     try {
       const result = await api.inspect(target);
+      setBackendOnline(true);
       setInspectResult(result);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to analyze this YouTube link.';
@@ -200,6 +219,7 @@ export default function App() {
   };
 
   const handleUnlockOwner = (key: string) => {
+    setBackendOnline(true);
     setAdminKey(key);
     localStorage.setItem('vaulthd-owner-key', key);
     pushToast('success', 'Owner Free Access unlocked', 'All HD, 4K & MAX Audio tiers are now free for you.');
