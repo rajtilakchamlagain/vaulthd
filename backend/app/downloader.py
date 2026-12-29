@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+import shutil
 import threading
 import time
 import uuid
 import zipfile
+
+logger = logging.getLogger("vaulthd")
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -13,6 +17,7 @@ from typing import Any
 import yt_dlp
 
 from .config import (
+    DATA_DIR,
     DOWNLOADS_DIR,
     MAX_CONCURRENT_DOWNLOADS,
     YTDLP_COOKIES_FILE,
@@ -54,6 +59,29 @@ QUALITY_LABELS: dict[QualityPreset, str] = {
 }
 
 
+_RUNTIME_COOKIES_LOCK = threading.Lock()
+
+
+def _get_writable_cookies_path() -> str | None:
+    """Copy read-only secret cookies.txt (e.g. Render /etc/secrets) to a writable path for yt-dlp."""
+    if not YTDLP_COOKIES_FILE:
+        return None
+    src = Path(YTDLP_COOKIES_FILE)
+    if not src.exists():
+        logger.warning("YTDLP_COOKIES_FILE set to %s but file does not exist.", src)
+        return None
+    dst = DATA_DIR / "_runtime_cookies.txt"
+    with _RUNTIME_COOKIES_LOCK:
+        try:
+            # Refresh runtime copy whenever source secret file is newer or copy is missing
+            if not dst.exists() or src.stat().st_mtime > dst.stat().st_mtime:
+                shutil.copyfile(src, dst)
+            return str(dst)
+        except Exception as exc:
+            logger.warning("Could not copy cookies file to writable path: %s", exc)
+            return str(src)
+
+
 def _base_ydl_opts() -> dict[str, Any]:
     opts: dict[str, Any] = {
         "quiet": True,
@@ -69,8 +97,9 @@ def _base_ydl_opts() -> dict[str, Any]:
     ffmpeg_loc = get_ffmpeg_location()
     if ffmpeg_loc:
         opts["ffmpeg_location"] = ffmpeg_loc
-    if YTDLP_COOKIES_FILE and Path(YTDLP_COOKIES_FILE).exists():
-        opts["cookiefile"] = YTDLP_COOKIES_FILE
+    writable_cookies = _get_writable_cookies_path()
+    if writable_cookies:
+        opts["cookiefile"] = writable_cookies
     elif YTDLP_COOKIES_FROM_BROWSER:
         opts["cookiesfrombrowser"] = (YTDLP_COOKIES_FROM_BROWSER,)
     return opts
@@ -78,17 +107,24 @@ def _base_ydl_opts() -> dict[str, Any]:
 
 def _friendly_yt_error(exc: Exception) -> str:
     msg = str(exc).replace("ERROR: ", "").strip()
+    logger.warning("yt-dlp error: %s", msg)
     lower = msg.lower()
-    if (
-        "sign in to confirm" in lower
-        or "not a bot" in lower
-        or "cookies" in lower
-        or "failed to extract any player response" in lower
-    ):
+    if "sign in to confirm" in lower or "not a bot" in lower:
+        if not (YTDLP_COOKIES_FILE and Path(YTDLP_COOKIES_FILE).exists()):
+            return (
+                "YouTube requires cookies on this cloud server IP. "
+                "Upload Netscape cookies.txt under Render Secret Files and set "
+                "YTDLP_COOKIES_FILE=/etc/secrets/cookies.txt, then redeploy."
+            )
         return (
-            "YouTube blocked this cloud server IP from reading the video player. "
-            "Add your Netscape cookies.txt via YTDLP_COOKIES_FILE (Render Secret Files) "
-            "and redeploy to enable HD video inspection and downloads."
+            "YouTube rejected the configured cookies.txt (it may be expired or from a different format). "
+            "Export fresh Netscape cookies from YouTube and replace cookies.txt in Render Secret Files."
+        )
+    if "failed to extract any player response" in lower:
+        return (
+            "YouTube did not return a playable response for this server IP. "
+            "Verify your Netscape cookies.txt is loaded in Render Secret Files and up to date, "
+            "or test with a different public video URL."
         )
     if "private video" in lower:
         return "This video is private and cannot be accessed."
