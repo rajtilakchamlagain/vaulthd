@@ -94,6 +94,9 @@ def _base_ydl_opts() -> dict[str, Any]:
         "concurrent_fragment_downloads": 8,
         "http_chunk_size": 10 * 1024 * 1024,
     }
+    node_path = shutil.which("node")
+    if node_path:
+        opts["js_runtimes"] = {"node": {"path": node_path}}
     ffmpeg_loc = get_ffmpeg_location()
     if ffmpeg_loc:
         opts["ffmpeg_location"] = ffmpeg_loc
