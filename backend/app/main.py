@@ -79,7 +79,7 @@ app.add_middleware(
 )
 
 
-@app.get("/api/health")
+@app.api_route("/api/health", methods=["GET", "HEAD"])
 def health_check():
     ffmpeg_path = get_ffmpeg_location()
     return {
