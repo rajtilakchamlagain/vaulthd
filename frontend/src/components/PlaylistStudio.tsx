@@ -208,7 +208,7 @@ export function PlaylistStudio({
               <label className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                 Playlist Quality
               </label>
-              <div className="relative flex items-center">
+              <div className="relative inline-flex w-fit items-center">
                 <select
                   value={globalQuality}
                   onChange={(e) => setGlobalQuality(e.target.value as QualityPreset)}
@@ -232,36 +232,38 @@ export function PlaylistStudio({
           <p>{QUALITY_DISCLAIMER}</p>
         </div>
 
-        {/* Selection Toolbar */}
-        <div className="flex flex-col gap-3 border-b border-zinc-200/80 bg-zinc-50/60 px-5 py-3.5 dark:border-white/10 dark:bg-white/[0.02] sm:px-7 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={selectAllVisible}
-              className="surface-card inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition hover:border-brand-500/40 hover:text-brand-500"
-            >
-              <CheckSquare className="h-3.5 w-3.5" />
-              Select All
-            </button>
-            <button
-              type="button"
-              onClick={clearSelection}
-              className="surface-card inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition hover:border-zinc-400/50"
-            >
-              <Square className="h-3.5 w-3.5" />
-              None
-            </button>
-            <button
-              type="button"
-              onClick={invertSelection}
-              className="surface-card inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition hover:border-zinc-400/50"
-            >
-              <Shuffle className="h-3.5 w-3.5" />
-              Invert
-            </button>
+        {/* Selection Toolbar (clean 2-row layout on phones so nothing hides off-screen) */}
+        <div className="flex flex-col gap-3 border-b border-zinc-200/80 bg-zinc-50/60 px-4 py-3 dark:border-white/10 dark:bg-white/[0.02] sm:px-7 sm:py-3.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
+              <button
+                type="button"
+                onClick={selectAllVisible}
+                className="surface-card inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition active:scale-95 hover:border-brand-500/40 hover:text-brand-500 sm:rounded-lg sm:py-1.5"
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                <span>All</span>
+              </button>
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="surface-card inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition active:scale-95 hover:border-zinc-400/50 sm:rounded-lg sm:py-1.5"
+              >
+                <Square className="h-3.5 w-3.5" />
+                <span>None</span>
+              </button>
+              <button
+                type="button"
+                onClick={invertSelection}
+                className="surface-card inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition active:scale-95 hover:border-zinc-400/50 sm:rounded-lg sm:py-1.5"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                <span>Invert</span>
+              </button>
+            </div>
 
             {/* Range picker */}
-            <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-white pl-2.5 pr-1 dark:border-white/10 dark:bg-zinc-900">
+            <div className="flex items-center gap-1 rounded-xl border border-zinc-200 bg-white pl-3 pr-1 dark:border-white/10 dark:bg-zinc-900 sm:rounded-lg sm:pl-2.5">
               <input
                 type="text"
                 value={rangeInput}
@@ -270,12 +272,12 @@ export function PlaylistStudio({
                   if (e.key === 'Enter') applyRangeSelection();
                 }}
                 placeholder="Range e.g. 1-5, 8"
-                className="w-28 bg-transparent py-1 text-xs focus:outline-none sm:w-32"
+                className="min-w-0 flex-1 bg-transparent py-2 text-xs focus:outline-none sm:w-32 sm:flex-none sm:py-1"
               />
               <button
                 type="button"
                 onClick={applyRangeSelection}
-                className="rounded-md bg-zinc-900 px-2 py-1 text-[10px] font-bold text-white transition hover:bg-brand-500 dark:bg-white/10 dark:hover:bg-brand-500"
+                className="rounded-lg bg-zinc-900 px-3 py-1.5 text-[11px] font-bold text-white transition active:scale-95 hover:bg-brand-500 dark:bg-white/10 dark:hover:bg-brand-500 sm:rounded-md sm:px-2.5 sm:py-1 sm:text-[10px]"
               >
                 Pick
               </button>
@@ -352,18 +354,44 @@ export function PlaylistStudio({
                     )}
                   </div>
 
-                  {/* Meta */}
+                  {/* Meta + mobile quality picker */}
                   <div className="min-w-0 flex-1">
                     <p className="line-clamp-2 text-xs font-semibold leading-snug text-zinc-900 dark:text-zinc-100 sm:text-sm">
                       {item.title}
                     </p>
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
                       <span className="truncate">{item.channel || playlist.channel}</span>
                       {item.is_focused && (
                         <span className="rounded bg-amber-500/15 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-amber-600 dark:text-amber-300">
                           Linked
                         </span>
                       )}
+                    </div>
+                    {/* Mobile per-item quality pill */}
+                    <div
+                      className="mt-1.5 flex items-center gap-2 md:hidden"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="relative flex items-center">
+                        <select
+                          value={itemQuality}
+                          onChange={(e) =>
+                            setOverrides((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value as QualityPreset,
+                            }))
+                          }
+                          aria-label={`Quality for ${item.title}`}
+                          className="h-7 cursor-pointer appearance-none rounded-lg border border-zinc-200 bg-white pl-2 pr-6 font-mono text-[10px] font-semibold text-zinc-700 focus:border-brand-500 focus:outline-none dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200"
+                        >
+                          {QUALITY_PRESET_OPTIONS.map((q) => (
+                            <option key={q.value} value={q.value}>
+                              {q.shortLabel} · {isOwner ? 'FREE' : q.priceLabel}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute right-1.5 h-3 w-3 text-zinc-400" />
+                      </div>
                     </div>
                   </div>
 
@@ -409,10 +437,10 @@ export function PlaylistStudio({
         </div>
       </div>
 
-      {/* Sticky Floating Batch Download Bar */}
+      {/* Sticky Floating Batch Download Bar (lifted cleanly above mobile bottom dock) */}
       <AnimatePresence>
         {active && selectedItems.length > 0 && (
-          <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4">
+          <div className="pointer-events-none fixed inset-x-0 bottom-[4.9rem] z-40 flex justify-center px-3 md:bottom-5 md:px-4">
             <motion.div
               initial={{ opacity: 0, y: 36 }}
               animate={{ opacity: 1, y: 0 }}

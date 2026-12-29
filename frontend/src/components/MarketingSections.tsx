@@ -86,7 +86,7 @@ export function MarketingSections() {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-20 px-4 pb-16 pt-6 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-6xl space-y-14 px-4 pb-28 pt-4 sm:space-y-20 sm:px-6 sm:pt-6 md:pb-16 lg:px-8">
       {/* 3-Step Workflow */}
       <section aria-labelledby="how-heading">
         <div className="text-center">
@@ -187,7 +187,36 @@ export function MarketingSections() {
           </p>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile-first stacked pricing cards (zero horizontal scrolling!) */}
+        <div className="divide-y divide-zinc-200/70 dark:divide-white/[0.06] md:hidden">
+          {QUALITY_ROWS.map((row) => (
+            <div key={row.tier} className="flex items-start justify-between gap-3 px-4 py-3.5">
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-sm font-bold text-zinc-900 dark:text-white">
+                  {row.tier}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {row.res} · {row.codec}
+                </p>
+                <p className="mt-1 text-xs leading-snug text-zinc-600 dark:text-zinc-400">
+                  {row.bestFor}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-1 font-mono text-xs font-bold ${
+                  row.isFree
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                    : 'bg-brand-500/15 text-brand-600 dark:text-brand-300'
+                }`}
+              >
+                {row.price}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop table */}
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[640px] text-left text-sm">
             <thead>
               <tr className="border-b border-zinc-200/80 text-xs uppercase tracking-wider text-zinc-500 dark:border-white/10">

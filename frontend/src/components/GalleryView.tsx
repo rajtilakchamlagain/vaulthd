@@ -136,7 +136,7 @@ export function GalleryView({
   };
 
   return (
-    <section className="mx-auto max-w-7xl px-4 pb-24 pt-10 sm:px-6 lg:px-8">
+    <section className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 sm:pt-10 md:pb-24 lg:px-8">
       {/* Header + Stats */}
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -179,8 +179,8 @@ export function GalleryView({
 
       {/* Controls Bar */}
       <div className="mt-7 flex flex-col gap-3 rounded-2xl border border-zinc-200/80 bg-white/75 p-3 backdrop-blur-md dark:border-white/10 dark:bg-zinc-900/60 lg:flex-row lg:items-center lg:justify-between">
-        {/* Filter chips */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        {/* Filter chips (swipeable row on phone) */}
+        <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
           {[
             { id: 'all' as const, label: `All (${stats.total_items})` },
             { id: 'video' as const, label: `Videos (${stats.video_count})` },
@@ -192,7 +192,7 @@ export function GalleryView({
               key={chip.id}
               type="button"
               onClick={() => setFilter(chip.id)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
                 filter === chip.id
                   ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
                   : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/10'
@@ -203,48 +203,50 @@ export function GalleryView({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 sm:w-56 sm:flex-none">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative w-full sm:w-56">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search gallery…"
-              className="h-9 w-full rounded-xl border border-zinc-200 bg-zinc-50 pl-8 pr-3 text-xs focus:border-brand-500 focus:outline-none dark:border-white/10 dark:bg-zinc-800/80"
+              className="h-10 w-full rounded-xl border border-zinc-200 bg-zinc-50 pl-8 pr-3 text-base focus:border-brand-500 focus:outline-none dark:border-white/10 dark:bg-zinc-800/80 sm:h-9 sm:text-xs"
             />
           </div>
 
-          <div className="relative flex items-center">
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              aria-label="Sort gallery items"
-              className="h-9 cursor-pointer appearance-none rounded-xl border border-zinc-200 bg-zinc-50 pl-3 pr-8 text-xs font-semibold focus:border-brand-500 focus:outline-none dark:border-white/10 dark:bg-zinc-800/80"
-            >
-              <option value="newest">Newest</option>
-              <option value="quality">Highest Quality</option>
-              <option value="size">Largest File</option>
-              <option value="title">Title A–Z</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
-          </div>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+            <div className="relative flex items-center">
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                aria-label="Sort gallery items"
+                className="h-10 w-full cursor-pointer appearance-none rounded-xl border border-zinc-200 bg-zinc-50 pl-3 pr-8 text-xs font-semibold focus:border-brand-500 focus:outline-none dark:border-white/10 dark:bg-zinc-800/80 sm:h-9 sm:w-auto"
+              >
+                <option value="newest">Newest</option>
+                <option value="quality">Highest Quality</option>
+                <option value="size">Largest File</option>
+                <option value="title">Title A–Z</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
+            </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setSelectMode((v) => !v);
-              setSelectedIds(new Set());
-            }}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
-              selectMode
-                ? 'border-brand-500 bg-brand-500/15 text-brand-600 dark:text-brand-300'
-                : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-white/10 dark:bg-zinc-800/80 dark:text-zinc-200'
-            }`}
-          >
-            <CheckSquare className="h-3.5 w-3.5" />
-            <span>{selectMode ? 'Done' : 'Select'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectMode((v) => !v);
+                setSelectedIds(new Set());
+              }}
+              className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition active:scale-95 sm:h-9 ${
+                selectMode
+                  ? 'border-brand-500 bg-brand-500/15 text-brand-600 dark:text-brand-300'
+                  : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-white/10 dark:bg-zinc-800/80 dark:text-zinc-200'
+              }`}
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+              <span>{selectMode ? 'Done' : 'Select'}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -451,10 +453,10 @@ export function GalleryView({
         </div>
       )}
 
-      {/* Multi-select action bar */}
+      {/* Multi-select action bar (lifted above mobile bottom dock) */}
       <AnimatePresence>
         {active && selectMode && selectedIds.size > 0 && (
-          <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4">
+          <div className="pointer-events-none fixed inset-x-0 bottom-[4.9rem] z-40 flex justify-center px-3 md:bottom-5 md:px-4">
             <motion.div
               initial={{ opacity: 0, y: 36 }}
               animate={{ opacity: 1, y: 0 }}

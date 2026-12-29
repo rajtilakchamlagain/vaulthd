@@ -94,16 +94,18 @@ export function VideoPlayerModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md sm:p-6"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 backdrop-blur-md sm:items-center sm:p-6"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            initial={{ opacity: 0, scale: 0.96, y: 28 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.94, y: 16 }}
+            exit={{ opacity: 0, scale: 0.96, y: 28 }}
             transition={{ type: 'spring', stiffness: 400, damping: 32 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-5xl overflow-hidden rounded-3xl border border-white/15 bg-zinc-950 text-white shadow-2xl"
+            className="safe-bottom relative max-h-[92dvh] w-full max-w-5xl overflow-y-auto rounded-t-3xl border border-white/15 bg-zinc-950 text-white shadow-2xl sm:rounded-3xl"
           >
+            {/* Mobile grab handle */}
+            <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-white/25 sm:hidden" />
             {/* Top close bar */}
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
               <div className="flex min-w-0 items-center gap-2.5">
@@ -230,15 +232,15 @@ export function VideoPlayerModal({
                 <button
                   type="button"
                   onClick={handleShareOrSave}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white transition hover:bg-white/20"
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white transition active:scale-95 hover:bg-white/20 sm:h-9 sm:flex-none"
                 >
                   <Share2 className="h-3.5 w-3.5" />
-                  Share
+                  Save to Photos
                 </button>
                 <button
                   type="button"
                   onClick={() => triggerBrowserDownload(item.download_url, item.filename)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-500 to-gold-500 px-4 text-xs font-bold text-white shadow-lg shadow-brand-500/30 transition hover:brightness-110"
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-500 to-gold-500 px-4 text-xs font-bold text-white shadow-lg shadow-brand-500/30 transition active:scale-95 hover:brightness-110 sm:h-9 sm:flex-none"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Save File

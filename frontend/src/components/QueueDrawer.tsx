@@ -45,12 +45,14 @@ export function QueueDrawer({
             className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm"
           />
           <motion.aside
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', stiffness: 380, damping: 36 }}
-            className="fixed right-0 top-0 z-50 flex h-full w-full max-w-md flex-col border-l border-zinc-200 bg-white shadow-2xl dark:border-white/10 dark:bg-zinc-950"
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 40, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+            className="safe-bottom fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full flex-col rounded-t-3xl border-t border-zinc-200 bg-white shadow-2xl dark:border-white/10 dark:bg-zinc-950 md:inset-x-auto md:right-0 md:top-0 md:h-full md:max-h-none md:max-w-md md:rounded-none md:border-l md:border-t-0"
           >
+            {/* Mobile grab handle */}
+            <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700 md:hidden" />
             {/* Header */}
             <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4 dark:border-white/10">
               <div>

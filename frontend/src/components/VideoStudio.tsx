@@ -75,11 +75,11 @@ export function VideoStudio({
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4 }}
-      className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 lg:px-8"
+      className="mx-auto max-w-6xl px-3 pb-24 sm:px-6 sm:pb-16 lg:px-8"
     >
-      <div className="surface-card overflow-hidden rounded-3xl">
+      <div className="surface-card overflow-hidden rounded-2xl sm:rounded-3xl">
         {/* Top showcase */}
-        <div className="grid gap-6 p-5 sm:p-7 lg:grid-cols-12">
+        <div className="grid gap-4 p-4 sm:gap-6 sm:p-7 lg:grid-cols-12">
           {/* Thumbnail */}
           <div className="lg:col-span-5">
             <div className="group relative aspect-video overflow-hidden rounded-2xl bg-zinc-900">
