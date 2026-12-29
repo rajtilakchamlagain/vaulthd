@@ -79,11 +79,16 @@ def _base_ydl_opts() -> dict[str, Any]:
 def _friendly_yt_error(exc: Exception) -> str:
     msg = str(exc).replace("ERROR: ", "").strip()
     lower = msg.lower()
-    if "sign in to confirm" in lower or "not a bot" in lower or "cookies" in lower:
+    if (
+        "sign in to confirm" in lower
+        or "not a bot" in lower
+        or "cookies" in lower
+        or "failed to extract any player response" in lower
+    ):
         return (
-            "YouTube requested account verification for this IP. "
-            "If you are self-hosting, set YTDLP_COOKIES_FILE (path to cookies.txt) "
-            "or YTDLP_COOKIES_FROM_BROWSER (e.g. chrome, edge, firefox) in backend/.env and restart."
+            "YouTube blocked this cloud server IP from reading the video player. "
+            "Add your Netscape cookies.txt via YTDLP_COOKIES_FILE (Render Secret Files) "
+            "and redeploy to enable HD video inspection and downloads."
         )
     if "private video" in lower:
         return "This video is private and cannot be accessed."
