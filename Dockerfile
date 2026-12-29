@@ -17,7 +17,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg nodejs &
 
 WORKDIR /app
 COPY backend/requirements.txt ./backend/requirements.txt
-RUN pip install --no-cache-dir -r ./backend/requirements.txt && pip install --no-cache-dir -U "yt-dlp[default]"
+RUN pip install --no-cache-dir -r ./backend/requirements.txt \
+    && pip install --no-cache-dir -U "yt-dlp[default]" \
+    && node -v \
+    && python -c "import yt_dlp; print('yt-dlp', yt_dlp.version.__version__)"
 
 COPY backend/ ./backend/
 COPY --from=frontend-build /app/frontend/dist ./frontend/dist

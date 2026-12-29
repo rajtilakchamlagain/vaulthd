@@ -36,7 +36,13 @@ from .database import (
     mark_payment_order_paid,
     update_gallery_item,
 )
-from .downloader import _friendly_yt_error, build_zip_archive, download_manager, inspect_url
+from .downloader import (
+    _friendly_yt_error,
+    build_zip_archive,
+    download_manager,
+    get_ytdlp_diagnostics,
+    inspect_url,
+)
 from .models import (
     AdminVerifyRequest,
     BatchDownloadRequest,
@@ -84,16 +90,12 @@ app.add_middleware(
 @app.api_route("/api/health", methods=["GET", "HEAD"])
 def health_check():
     ffmpeg_path = get_ffmpeg_location()
-    cookies_loaded = bool(YTDLP_COOKIES_FILE and Path(YTDLP_COOKIES_FILE).exists())
-    js_runtime = bool(shutil.which("node") or shutil.which("deno"))
     return {
         "status": "ok",
         "service": "VaultHD",
         "ffmpeg_available": bool(ffmpeg_path),
         "yt_dlp_ready": True,
-        "cookies_env_set": bool(YTDLP_COOKIES_FILE),
-        "cookies_file_found": cookies_loaded,
-        "js_runtime_available": js_runtime,
+        **get_ytdlp_diagnostics(),
         "payments_enabled": PAYMENTS_ENABLED,
         "razorpay_configured": is_razorpay_configured(),
         "admin_bypass_configured": bool(ADMIN_BYPASS_KEY),

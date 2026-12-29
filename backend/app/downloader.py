@@ -60,6 +60,39 @@ QUALITY_LABELS: dict[QualityPreset, str] = {
 
 
 _RUNTIME_COOKIES_LOCK = threading.Lock()
+_LAST_YT_ERROR: dict[str, str | None] = {"message": None}
+
+
+def get_ytdlp_diagnostics() -> dict[str, Any]:
+    """Return non-secret cookie format & runtime diagnostics for /api/health."""
+    info: dict[str, Any] = {
+        "yt_dlp_version": getattr(yt_dlp.version, "__version__", "unknown"),
+        "cookies_env_set": bool(YTDLP_COOKIES_FILE),
+        "cookies_file_found": False,
+        "cookies_is_netscape": False,
+        "cookies_youtube_lines": 0,
+        "cookies_bytes": 0,
+        "js_runtime_available": bool(shutil.which("node") or shutil.which("deno")),
+        "last_error": _LAST_YT_ERROR["message"],
+    }
+    if not YTDLP_COOKIES_FILE:
+        return info
+    src = Path(YTDLP_COOKIES_FILE)
+    if not src.exists():
+        return info
+    info["cookies_file_found"] = True
+    try:
+        raw = src.read_text(encoding="utf-8", errors="ignore")
+        info["cookies_bytes"] = len(raw.encode("utf-8", errors="ignore"))
+        lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+        has_header = any("netscape http cookie file" in ln.lower() for ln in lines[:5])
+        tab_lines = [ln for ln in lines if not ln.startswith("#") and ln.count("\t") >= 6]
+        yt_lines = [ln for ln in tab_lines if "youtube.com" in ln.lower()]
+        info["cookies_is_netscape"] = bool(has_header or len(tab_lines) > 0)
+        info["cookies_youtube_lines"] = len(yt_lines)
+    except Exception:
+        pass
+    return info
 
 
 def _get_writable_cookies_path() -> str | None:
@@ -70,19 +103,26 @@ def _get_writable_cookies_path() -> str | None:
     if not src.exists():
         logger.warning("YTDLP_COOKIES_FILE set to %s but file does not exist.", src)
         return None
+    try:
+        raw = src.read_text(encoding="utf-8", errors="ignore")
+        tab_lines = [ln for ln in raw.splitlines() if ln.strip() and not ln.lstrip().startswith("#") and ln.count("\t") >= 6]
+        if not tab_lines:
+            logger.warning("YTDLP_COOKIES_FILE has no valid Netscape tab-delimited cookie lines.")
+            return None
+    except Exception as exc:
+        logger.warning("Could not validate cookies file: %s", exc)
+        return None
     dst = DATA_DIR / "_runtime_cookies.txt"
     with _RUNTIME_COOKIES_LOCK:
         try:
-            # Refresh runtime copy whenever source secret file is newer or copy is missing
-            if not dst.exists() or src.stat().st_mtime > dst.stat().st_mtime:
-                shutil.copyfile(src, dst)
+            shutil.copyfile(src, dst)
             return str(dst)
         except Exception as exc:
             logger.warning("Could not copy cookies file to writable path: %s", exc)
             return str(src)
 
 
-def _base_ydl_opts() -> dict[str, Any]:
+def _base_ydl_opts(*, include_cookies: bool = True, player_clients: list[str] | None = None) -> dict[str, Any]:
     opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
@@ -100,12 +140,64 @@ def _base_ydl_opts() -> dict[str, Any]:
     ffmpeg_loc = get_ffmpeg_location()
     if ffmpeg_loc:
         opts["ffmpeg_location"] = ffmpeg_loc
-    writable_cookies = _get_writable_cookies_path()
-    if writable_cookies:
-        opts["cookiefile"] = writable_cookies
-    elif YTDLP_COOKIES_FROM_BROWSER:
-        opts["cookiesfrombrowser"] = (YTDLP_COOKIES_FROM_BROWSER,)
+    if include_cookies:
+        writable_cookies = _get_writable_cookies_path()
+        if writable_cookies:
+            opts["cookiefile"] = writable_cookies
+        elif YTDLP_COOKIES_FROM_BROWSER:
+            opts["cookiesfrombrowser"] = (YTDLP_COOKIES_FROM_BROWSER,)
+    if player_clients:
+        opts["extractor_args"] = {"youtube": {"player_client": player_clients}}
     return opts
+
+
+def _extract_info_resilient(
+    url: str,
+    extra_opts: dict[str, Any],
+    *,
+    download: bool = False,
+) -> dict[str, Any]:
+    """Try configured yt-dlp extraction first, then clean documented fallbacks if player extraction fails."""
+    has_cookies = bool(_get_writable_cookies_path() or YTDLP_COOKIES_FROM_BROWSER)
+    attempts: list[tuple[str, bool, list[str] | None]] = [
+        ("default+cookies" if has_cookies else "default", has_cookies, None),
+    ]
+    if has_cookies:
+        # Stale/malformed cookies disable visionos/android clients; retry cleanly without cookies if needed
+        attempts.append(("no_cookies_default", False, None))
+    attempts.append(("visionos_client", False, ["visionos"]))
+    attempts.append(("ios_android_client", False, ["ios", "android"]))
+    if has_cookies:
+        attempts.append(("tv_with_cookies", True, ["tv", "web"]))
+
+    last_exc: Exception | None = None
+    for label, use_cookies, clients in attempts:
+        opts = _base_ydl_opts(include_cookies=use_cookies, player_clients=clients)
+        opts.update(extra_opts)
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=download)
+            if info:
+                _LAST_YT_ERROR["message"] = None
+                if label != attempts[0][0]:
+                    logger.info("yt-dlp succeeded on fallback strategy: %s", label)
+                return info
+        except _CancelledError:
+            raise
+        except Exception as exc:
+            last_exc = exc
+            short = str(exc).replace("ERROR: ", "").strip().splitlines()[0][:180]
+            logger.warning("yt-dlp attempt [%s] failed: %s", label, short)
+            _LAST_YT_ERROR["message"] = f"[{label}] {short}"
+            lower = short.lower()
+            if "private video" in lower or "has been removed" in lower:
+                raise
+            # Continue to next documented fallback on player/cookie errors
+            continue
+
+    if last_exc:
+        raise last_exc
+    raise RuntimeError("No media metadata returned by YouTube.")
 
 
 def _friendly_yt_error(exc: Exception) -> str:
@@ -369,16 +461,15 @@ def inspect_url(url: str) -> VideoMetadata | PlaylistMetadata:
 def _inspect_url_uncached(clean_url: str, kind: str) -> VideoMetadata | PlaylistMetadata:
 
     if kind == "playlist":
-        opts = _base_ydl_opts()
-        opts.update(
+        info = _extract_info_resilient(
+            clean_url,
             {
                 "extract_flat": "in_playlist",
                 "skip_download": True,
                 "playlistend": 250,
-            }
+            },
+            download=False,
         )
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(clean_url, download=False)
 
         if not info:
             raise ValueError("Could not retrieve playlist metadata.")
@@ -438,10 +529,11 @@ def _inspect_url_uncached(clean_url: str, kind: str) -> VideoMetadata | Playlist
             focused_video_id=focused_id,
         )
 
-    opts = _base_ydl_opts()
-    opts.update({"skip_download": True, "noplaylist": True})
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(clean_url, download=False)
+    info = _extract_info_resilient(
+        clean_url,
+        {"skip_download": True, "noplaylist": True},
+        download=False,
+    )
     if not info:
         raise ValueError("Could not retrieve video metadata.")
     return _info_to_video_metadata(info, clean_url)
@@ -714,9 +806,8 @@ class DownloadManager:
         try:
             self._update(task_id, status="fetching", progress=2.0, stage_label="Fetching stream info")
 
-            opts = _base_ydl_opts()
-            opts.update(_build_ydl_format_selector(req.quality, has_ffmpeg))
-            opts.update(
+            dl_extra = _build_ydl_format_selector(req.quality, has_ffmpeg)
+            dl_extra.update(
                 {
                     "outtmpl": str(DOWNLOADS_DIR / f"{temp_prefix}.%(ext)s"),
                     "noplaylist": True,
@@ -724,9 +815,7 @@ class DownloadManager:
                     "writeinfojson": False,
                 }
             )
-
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(req.url.strip(), download=True)
+            info = _extract_info_resilient(req.url.strip(), dl_extra, download=True)
 
             if self._is_cancelled(task_id):
                 self._cleanup_prefix(temp_prefix)
