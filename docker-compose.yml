@@ -1,0 +1,12 @@
+services:
+  vaulthd:
+    build: .
+    container_name: vaulthd
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/downloads:/app/backend/downloads
+      - ./backend/data:/app/backend/data
+    environment:
+      - MAX_CONCURRENT_DOWNLOADS=3
+    restart: unless-stopped
