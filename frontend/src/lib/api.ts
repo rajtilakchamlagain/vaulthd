@@ -30,8 +30,24 @@ export interface DownloadPayload {
   playlist_title?: string;
 }
 
+const API_BASE = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+export function apiUrl(path: string): string {
+  if (!path) return path;
+  if (path.startsWith('http://') || path.startsWith('https://')) return path;
+  return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+function hydrateGalleryItem(item: GalleryItem): GalleryItem {
+  return {
+    ...item,
+    media_url: apiUrl(item.media_url),
+    download_url: apiUrl(item.download_url),
+  };
+}
+
 async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(url), {
     headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
     ...options,
   });
@@ -137,7 +153,7 @@ export const api = {
     return requestJson('/api/downloads/finished', { method: 'DELETE' });
   },
 
-  listGallery(params?: {
+  async listGallery(params?: {
     media_type?: string;
     playlist_id?: string;
     favorite_only?: boolean;
@@ -153,17 +169,19 @@ export const api = {
     if (params?.search) qs.set('search', params.search);
     if (params?.sort_by) qs.set('sort_by', params.sort_by);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return requestJson(`/api/gallery${suffix}`);
+    const data = await requestJson<{ items: GalleryItem[]; stats: GalleryStats }>(`/api/gallery${suffix}`);
+    return { ...data, items: data.items.map(hydrateGalleryItem) };
   },
 
-  updateGalleryItem(
+  async updateGalleryItem(
     id: string,
     updates: { is_favorite?: boolean; title?: string }
   ): Promise<GalleryItem> {
-    return requestJson(`/api/gallery/${id}`, {
+    const item = await requestJson<GalleryItem>(`/api/gallery/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(updates),
     });
+    return hydrateGalleryItem(item);
   },
 
   deleteGalleryItem(id: string): Promise<{ deleted: boolean; id: string }> {
@@ -171,7 +189,7 @@ export const api = {
   },
 
   async exportZip(itemIds: string[], archiveName = 'vaulthd-playlist'): Promise<void> {
-    const res = await fetch('/api/gallery/export-zip', {
+    const res = await fetch(apiUrl('/api/gallery/export-zip'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ item_ids: itemIds, archive_name: archiveName }),
@@ -196,7 +214,7 @@ export const api = {
     onGalleryUpdated: (item: GalleryItem) => void;
     onTasksCleared: () => void;
   }): () => void {
-    const source = new EventSource('/api/downloads/events');
+    const source = new EventSource(apiUrl('/api/downloads/events'));
 
     source.addEventListener('snapshot', (e) => {
       try {
@@ -219,7 +237,7 @@ export const api = {
     source.addEventListener('gallery_updated', (e) => {
       try {
         const data = JSON.parse((e as MessageEvent).data);
-        handlers.onGalleryUpdated(data);
+        handlers.onGalleryUpdated(hydrateGalleryItem(data));
       } catch {
         // ignore parse errors
       }

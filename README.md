@@ -98,6 +98,17 @@ Open **http://localhost:5173** (API requests proxy automatically to `http://127.
 | `GET` | `/api/gallery/{item_id}/download` | Download media file to device |
 | `POST` | `/api/gallery/export-zip` | Pack selected gallery items into a ZIP |
 
+## ▲ Deploying with Vercel (Frontend) + Render/Railway (Backend)
+
+Vercel serves the React frontend globally on its edge CDN with zero cold starts, while the backend runs `yt-dlp` + **FFmpeg** inside Docker (Vercel Serverless cannot run FFmpeg or store downloaded HD videos).
+
+1. **Deploy the Backend** (`Dockerfile` at repo root) to Render, Railway, or Fly.io.
+   - Set env vars: `PAYMENTS_ENABLED=true`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `ADMIN_BYPASS_KEY`, and `ALLOWED_ORIGINS=https://your-vercel-domain.vercel.app`.
+2. **Deploy the Frontend on Vercel**:
+   - Import this GitHub repo → set **Root Directory** to `frontend`.
+   - `frontend/vercel.json` is already configured with SPA rewrites and immutable asset caching.
+   - Add one env var: `VITE_API_BASE_URL=https://your-backend-url.onrender.com`.
+
 ## ⚙️ Optional: YouTube Authentication (`cookies.txt`)
 
 On some IP addresses or cloud hosts, YouTube asks `yt-dlp` to confirm you are signed in before serving high-definition video streams. VaultHD supports `yt-dlp`'s standard, documented cookie options via `backend/.env`:

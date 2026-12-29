@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
+import time
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -59,10 +60,11 @@ def _base_ydl_opts() -> dict[str, Any]:
         "no_warnings": True,
         "nocheckcertificate": False,
         "geo_bypass": True,
-        "retries": 3,
-        "fragment_retries": 5,
+        "retries": 4,
+        "fragment_retries": 6,
         "socket_timeout": 20,
-        "concurrent_fragment_downloads": 4,
+        "concurrent_fragment_downloads": 8,
+        "http_chunk_size": 10 * 1024 * 1024,
     }
     ffmpeg_loc = get_ffmpeg_location()
     if ffmpeg_loc:
@@ -293,11 +295,34 @@ def _build_format_options(info: dict[str, Any]) -> tuple[list[FormatOption], int
     return options, max_height, max_fps, has_hdr
 
 
+_INSPECT_CACHE: dict[str, tuple[float, VideoMetadata | PlaylistMetadata]] = {}
+_INSPECT_CACHE_LOCK = threading.Lock()
+_INSPECT_CACHE_TTL_SEC = 300.0
+_INSPECT_CACHE_MAX = 80
+
+
 def inspect_url(url: str) -> VideoMetadata | PlaylistMetadata:
     clean_url = url.strip()
     kind = classify_youtube_url(clean_url)
     if kind == "invalid":
         raise ValueError("Please enter a valid YouTube video or playlist URL.")
+
+    now = time.monotonic()
+    with _INSPECT_CACHE_LOCK:
+        cached = _INSPECT_CACHE.get(clean_url)
+        if cached and (now - cached[0]) < _INSPECT_CACHE_TTL_SEC:
+            return cached[1]
+
+    result = _inspect_url_uncached(clean_url, kind)
+    with _INSPECT_CACHE_LOCK:
+        if len(_INSPECT_CACHE) >= _INSPECT_CACHE_MAX:
+            oldest_key = min(_INSPECT_CACHE, key=lambda k: _INSPECT_CACHE[k][0])
+            _INSPECT_CACHE.pop(oldest_key, None)
+        _INSPECT_CACHE[clean_url] = (now, result)
+    return result
+
+
+def _inspect_url_uncached(clean_url: str, kind: str) -> VideoMetadata | PlaylistMetadata:
 
     if kind == "playlist":
         opts = _base_ydl_opts()
