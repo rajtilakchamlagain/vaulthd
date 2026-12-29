@@ -22,6 +22,13 @@ MAX_CONCURRENT_DOWNLOADS = max(1, min(6, int(os.getenv("MAX_CONCURRENT_DOWNLOADS
 YTDLP_COOKIES_FILE = os.getenv("YTDLP_COOKIES_FILE", "").strip() or None
 YTDLP_COOKIES_FROM_BROWSER = os.getenv("YTDLP_COOKIES_FROM_BROWSER", "").strip() or None
 
+# Monetization & Owner Access
+PAYMENTS_ENABLED = os.getenv("PAYMENTS_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off")
+RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
+RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
+# Set a strong secret in backend/.env so only you can download all HD tiers for free on the live site.
+ADMIN_BYPASS_KEY = os.getenv("ADMIN_BYPASS_KEY", "").strip()
+
 _raw_origins = os.getenv(
     "ALLOWED_ORIGINS",
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000",

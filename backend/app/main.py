@@ -8,28 +8,49 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncGenerator
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import ALLOWED_ORIGINS, DOWNLOADS_DIR, FRONTEND_DIST, get_ffmpeg_location
+from .config import (
+    ADMIN_BYPASS_KEY,
+    ALLOWED_ORIGINS,
+    DOWNLOADS_DIR,
+    FRONTEND_DIST,
+    PAYMENTS_ENABLED,
+    RAZORPAY_KEY_ID,
+    get_ffmpeg_location,
+)
 from .database import (
+    create_payment_order_record,
     delete_gallery_item,
     get_gallery_item,
     get_gallery_stats,
+    get_payment_order_record,
     init_db,
     list_gallery_items,
+    mark_payment_order_paid,
     update_gallery_item,
 )
 from .downloader import _friendly_yt_error, build_zip_archive, download_manager, inspect_url
 from .models import (
+    AdminVerifyRequest,
     BatchDownloadRequest,
     DownloadItemRequest,
     GalleryUpdateRequest,
     InspectRequest,
+    PaymentOrderRequest,
+    PaymentVerifyRequest,
     ZipExportRequest,
 )
+from .payments import (
+    create_razorpay_order,
+    is_razorpay_configured,
+    verify_admin_key,
+    verify_razorpay_signature,
+)
+from .pricing import PRICING_TIERS, QUALITY_DISCLAIMER, calculate_order_pricing, format_inr
 from .utils import is_safe_child_path, is_valid_youtube_url
 
 
@@ -42,8 +63,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="VaultHD API",
-    description="High-definition YouTube video & playlist downloader with built-in media gallery.",
-    version="1.0.0",
+    description="High-definition YouTube video & playlist downloader with built-in media gallery and Razorpay checkout.",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
@@ -64,7 +85,33 @@ def health_check():
         "service": "VaultHD",
         "ffmpeg_available": bool(ffmpeg_path),
         "yt_dlp_ready": True,
+        "payments_enabled": PAYMENTS_ENABLED,
+        "razorpay_configured": is_razorpay_configured(),
+        "admin_bypass_configured": bool(ADMIN_BYPASS_KEY),
     }
+
+
+@app.get("/api/pricing")
+def get_pricing():
+    return {
+        "currency": "INR",
+        "payments_enabled": PAYMENTS_ENABLED,
+        "razorpay_configured": is_razorpay_configured(),
+        "disclaimer": QUALITY_DISCLAIMER,
+        "tiers": list(PRICING_TIERS.values()),
+    }
+
+
+@app.post("/api/admin/verify")
+def verify_admin(req: AdminVerifyRequest):
+    if not ADMIN_BYPASS_KEY:
+        raise HTTPException(
+            status_code=400,
+            detail="ADMIN_BYPASS_KEY is not configured in backend/.env yet.",
+        )
+    if not verify_admin_key(req.key):
+        raise HTTPException(status_code=403, detail="Invalid owner access key.")
+    return {"verified": True, "message": "Owner free access unlocked for all HD tiers."}
 
 
 @app.post("/api/inspect")
@@ -86,19 +133,147 @@ async def inspect_endpoint(req: InspectRequest):
         ) from exc
 
 
+def _check_payment_required(
+    items: list[DownloadItemRequest],
+    admin_key: str | None,
+) -> tuple[bool, int, list[dict], str | None]:
+    total_paise, breakdown = calculate_order_pricing(items)
+    if total_paise <= 0:
+        return False, 0, breakdown, "free_tier"
+    if not PAYMENTS_ENABLED:
+        return False, 0, breakdown, "payments_disabled"
+    if verify_admin_key(admin_key):
+        return False, 0, breakdown, "owner_bypass"
+    return True, total_paise, breakdown, None
+
+
+@app.post("/api/payments/create-order")
+async def create_payment_order_endpoint(
+    req: PaymentOrderRequest,
+    x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+):
+    invalid = [i.url for i in req.items if not is_valid_youtube_url(i.url)]
+    if invalid:
+        raise HTTPException(status_code=400, detail="One or more URLs are invalid.")
+
+    needs_payment, total_paise, breakdown, reason = _check_payment_required(req.items, x_admin_key)
+
+    if not needs_payment:
+        return {
+            "payment_required": False,
+            "reason": reason,
+            "amount_paise": 0,
+            "amount_label": "FREE",
+            "currency": "INR",
+            "breakdown": breakdown,
+            "disclaimer": QUALITY_DISCLAIMER,
+        }
+
+    if not is_razorpay_configured():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Razorpay keys are not configured yet. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET "
+                "in backend/.env (or unlock Owner Free Access with your ADMIN_BYPASS_KEY)."
+            ),
+        )
+
+    receipt = f"vhd_{uuid.uuid4().hex[:14]}"
+    try:
+        order = await asyncio.to_thread(
+            create_razorpay_order,
+            amount_paise=total_paise,
+            receipt=receipt,
+            notes={
+                "items_count": str(len(req.items)),
+                "batch_name": (req.batch_name or "Single Download")[:120],
+            },
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    order_id = order["id"]
+    create_payment_order_record(
+        order_id=order_id,
+        amount_paise=total_paise,
+        items=[item.model_dump() for item in req.items],
+        batch_name=req.batch_name,
+    )
+
+    return {
+        "payment_required": True,
+        "order_id": order_id,
+        "key_id": RAZORPAY_KEY_ID,
+        "amount_paise": total_paise,
+        "amount_label": format_inr(total_paise),
+        "currency": "INR",
+        "breakdown": breakdown,
+        "disclaimer": QUALITY_DISCLAIMER,
+    }
+
+
+@app.post("/api/payments/verify")
+def verify_payment_endpoint(req: PaymentVerifyRequest):
+    order_record = get_payment_order_record(req.razorpay_order_id)
+    if not order_record:
+        raise HTTPException(status_code=404, detail="Order not found.")
+
+    if not verify_razorpay_signature(
+        razorpay_order_id=req.razorpay_order_id,
+        razorpay_payment_id=req.razorpay_payment_id,
+        razorpay_signature=req.razorpay_signature,
+    ):
+        raise HTTPException(status_code=400, detail="Payment signature verification failed.")
+
+    transitioned = mark_payment_order_paid(req.razorpay_order_id, req.razorpay_payment_id)
+    if not transitioned:
+        raise HTTPException(status_code=409, detail="This payment order has already been fulfilled.")
+
+    items = [DownloadItemRequest(**raw) for raw in order_record["items"]]
+    batch_id = uuid.uuid4().hex[:10] if len(items) > 1 else None
+    tasks = [download_manager.enqueue(item, batch_id=batch_id) for item in items]
+
+    return {
+        "verified": True,
+        "order_id": req.razorpay_order_id,
+        "payment_id": req.razorpay_payment_id,
+        "batch_id": batch_id,
+        "count": len(tasks),
+        "tasks": tasks,
+    }
+
+
 @app.post("/api/downloads")
-def create_download(req: DownloadItemRequest):
+def create_download(
+    req: DownloadItemRequest,
+    x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+):
     if not is_valid_youtube_url(req.url):
         raise HTTPException(status_code=400, detail="Invalid YouTube URL.")
+    needs_payment, total_paise, _, _ = _check_payment_required([req], x_admin_key)
+    if needs_payment:
+        raise HTTPException(
+            status_code=402,
+            detail=f"Payment of {format_inr(total_paise)} required for this quality preset. Complete Razorpay checkout first.",
+        )
     task = download_manager.enqueue(req)
     return task
 
 
 @app.post("/api/downloads/batch")
-def create_batch_download(req: BatchDownloadRequest):
+def create_batch_download(
+    req: BatchDownloadRequest,
+    x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+):
     invalid = [i.url for i in req.items if not is_valid_youtube_url(i.url)]
     if invalid:
         raise HTTPException(status_code=400, detail="One or more URLs in the batch are invalid.")
+    needs_payment, total_paise, _, _ = _check_payment_required(req.items, x_admin_key)
+    if needs_payment:
+        raise HTTPException(
+            status_code=402,
+            detail=f"Payment of {format_inr(total_paise)} required for this selection. Complete Razorpay checkout first.",
+        )
     batch_id = uuid.uuid4().hex[:10]
     tasks = [download_manager.enqueue(item, batch_id=batch_id) for item in req.items]
     return {
@@ -133,7 +308,6 @@ async def download_events() -> StreamingResponse:
 
     async def event_stream() -> AsyncGenerator[str, None]:
         try:
-            # Initial snapshot so newly connected clients immediately sync
             snapshot = json.dumps({"tasks": download_manager.list_tasks()})
             yield f"event: snapshot\ndata: {snapshot}\n\n"
             while True:

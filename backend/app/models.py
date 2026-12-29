@@ -13,6 +13,8 @@ QualityPreset = Literal[
     "1080",
     "720",
     "480",
+    "360",
+    "144",
     "audio_mp3",
     "audio_m4a",
 ]
@@ -38,6 +40,10 @@ class FormatOption(BaseModel):
     filesize_bytes: Optional[int] = None
     is_best: bool = False
     badge: Optional[str] = None
+    price_paise: int = 0
+    price_label: str = "FREE"
+    is_free: bool = True
+    exceeds_source: bool = False
 
 
 class VideoMetadata(BaseModel):
@@ -100,6 +106,21 @@ class BatchDownloadRequest(BaseModel):
     items: list[DownloadItemRequest] = Field(..., min_length=1, max_length=200)
     auto_zip: bool = False
     batch_name: Optional[str] = None
+
+
+class PaymentOrderRequest(BaseModel):
+    items: list[DownloadItemRequest] = Field(..., min_length=1, max_length=200)
+    batch_name: Optional[str] = None
+
+
+class PaymentVerifyRequest(BaseModel):
+    razorpay_order_id: str = Field(..., min_length=5, max_length=120)
+    razorpay_payment_id: str = Field(..., min_length=5, max_length=120)
+    razorpay_signature: str = Field(..., min_length=10, max_length=256)
+
+
+class AdminVerifyRequest(BaseModel):
+    key: str = Field(..., min_length=1, max_length=256)
 
 
 class DownloadTask(BaseModel):

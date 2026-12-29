@@ -207,7 +207,7 @@ export function HeroSection({
                   >
                     {QUALITY_PRESET_OPTIONS.map((q) => (
                       <option key={q.value} value={q.value}>
-                        {q.shortLabel}
+                        {q.shortLabel} ({q.priceLabel})
                       </option>
                     ))}
                   </select>

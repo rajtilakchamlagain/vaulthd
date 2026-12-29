@@ -5,9 +5,11 @@ import {
   Film,
   Grid3X3,
   Info,
+  KeyRound,
   Moon,
   Sparkles,
   Sun,
+  Unlock,
   X,
 } from 'lucide-react';
 import type { ActiveTab, ToastMessage } from '../types';
@@ -21,6 +23,8 @@ interface NavbarProps {
   darkMode: boolean;
   onToggleTheme: () => void;
   backendOnline: boolean | null;
+  isOwner: boolean;
+  onOpenOwnerModal: () => void;
 }
 
 export function Navbar({
@@ -32,6 +36,8 @@ export function Navbar({
   darkMode,
   onToggleTheme,
   backendOnline,
+  isOwner,
+  onOpenOwnerModal,
 }: NavbarProps) {
   return (
     <header className="glass-nav sticky top-0 z-40">
@@ -137,6 +143,28 @@ export function Navbar({
             />
             <span>{backendOnline === true ? 'HD Engine' : backendOnline === false ? 'Offline' : 'Syncing'}</span>
           </div>
+
+          {/* Owner Free Access button */}
+          <button
+            type="button"
+            onClick={onOpenOwnerModal}
+            className={`flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition sm:px-3 ${
+              isOwner
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                : 'surface-card text-zinc-500 hover:border-zinc-400/40 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+            }`}
+            title={isOwner ? 'Owner Free Access active' : 'Owner Free Access login'}
+            aria-label="Owner access"
+          >
+            {isOwner ? (
+              <>
+                <Unlock className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Owner FREE</span>
+              </>
+            ) : (
+              <KeyRound className="h-3.5 w-3.5" />
+            )}
+          </button>
 
           {/* Queue drawer trigger */}
           <button

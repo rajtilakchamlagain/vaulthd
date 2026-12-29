@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   ChevronDown,
   Cpu,
   Film,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
+import { QUALITY_DISCLAIMER } from '../lib/format';
 
 const FEATURES = [
   {
@@ -47,29 +49,36 @@ const FEATURES = [
 ];
 
 const QUALITY_ROWS = [
-  { tier: '8K / 4K UHD', res: '7680×4320 / 3840×2160', fps: 'Up to 60fps', codec: 'AV1 / VP9 / MP4', bestFor: 'Big screens, archiving, max crispness' },
-  { tier: '2K Quad HD', res: '2560×1440', fps: 'Up to 60fps', codec: 'VP9 / H.264', bestFor: 'Sharp desktop playback & smaller size' },
-  { tier: 'Full HD 60', res: '1920×1080', fps: '60fps', codec: 'H.264 / MP4', bestFor: 'Gaming, sports, fluid motion' },
-  { tier: 'Full HD', res: '1920×1080', fps: '30fps', codec: 'H.264 / MP4', bestFor: 'Universal phone & gallery playback' },
-  { tier: 'Audio Only', res: '320kbps MP3 / AAC', fps: '—', codec: 'MP3 / M4A', bestFor: 'Podcasts, lectures, music libraries' },
+  { tier: 'Audio Only (M4A)', res: 'Standard AAC', price: 'FREE', isFree: true, codec: 'M4A', bestFor: 'Lightweight audio listening' },
+  { tier: 'MAX Quality Audio', res: '320kbps Studio', price: '₹2.90', isFree: false, codec: 'MP3', bestFor: 'Crystal-clear music & podcasts' },
+  { tier: '144p & 360p', res: '256×144 / 640×360', price: 'FREE', isFree: true, codec: 'MP4', bestFor: 'Data saver & quick mobile previews (360p is closest YouTube tier to 340p)' },
+  { tier: '480p SD', res: '854×480', price: '₹1', isFree: false, codec: 'MP4', bestFor: 'Clear compact downloads' },
+  { tier: 'HD (720p)', res: '1280×720', price: '₹1.90', isFree: false, codec: 'H.264 / MP4', bestFor: 'Crisp phone & tablet playback' },
+  { tier: 'Full HD / UHD (1080p)', res: '1920×1080 (30/60fps)', price: '₹2.90', isFree: false, codec: 'H.264 / MP4', bestFor: 'Smooth Full HD cinema quality' },
+  { tier: '2K Quad HD', res: '2560×1440', price: '₹3.90', isFree: false, codec: 'VP9 / MP4', bestFor: 'Sharp desktop & creator edits' },
+  { tier: '4K Ultra HD / MAX', res: '3840×2160 (up to 8K)', price: '₹4.90', isFree: false, codec: 'AV1 / VP9 / MP4', bestFor: 'Maximum clarity uploaded on YouTube' },
 ];
 
 const FAQS = [
   {
-    q: 'How does VaultHD deliver higher quality than normal downloaders?',
-    a: 'YouTube stores 1080p60, 2K, 4K, and 8K videos as separate video-only and audio-only adaptive streams. Basic downloaders cap at 720p. VaultHD uses yt-dlp + FFmpeg under the hood to fetch both maximum-bitrate streams and merge them seamlessly into a single crisp MP4.',
+    q: 'If a YouTube video is only 1080p and I pick 4K, what do I get?',
+    a: QUALITY_DISCLAIMER,
+  },
+  {
+    q: 'How are payments handled securely?',
+    a: 'All paid downloads use Razorpay Checkout (UPI, Cards, Netbanking, Wallets). Totals are calculated and verified cryptographically on the server before any paid download starts.',
+  },
+  {
+    q: 'How does the website owner download everything for free?',
+    a: 'Set a private ADMIN_BYPASS_KEY in backend/.env on your server. Only you can unlock Owner Free Access from the key button in the navbar — regular live visitors must pay for paid tiers via Razorpay.',
   },
   {
     q: 'Can I download only selected videos from a YouTube playlist?',
-    a: 'Yes. Paste any playlist link (youtube.com/playlist?list=... or watch?v=...&list=...) to launch the Selective Playlist Studio. Check or uncheck individual items, filter by title, use range selection (like "1-5, 8"), even override resolution per video, then download them all together.',
+    a: 'Yes. Paste any playlist link to launch the Selective Playlist Studio. Check or uncheck individual items, filter by title, use range selection (like "1-5, 8"), override quality per video, and pay/download only what you select.',
   },
   {
-    q: 'How do I save downloaded videos to my phone Gallery / Camera Roll?',
-    a: 'Open any item inside the VaultHD Gallery and tap "Save File" or "Share" (using your device’s native share sheet on mobile). From there, choose "Save Video" to store it directly in Apple Photos, Google Photos, or your device Gallery.',
-  },
-  {
-    q: 'Does it work offline or can I self-host it?',
-    a: 'Yes! The repository includes a Dockerfile, docker-compose.yml, one-click start scripts for Windows and macOS/Linux, and Render deployment configuration. You can run it locally for blazing-fast gigabit downloads straight to your own disk.',
+    q: 'Where do downloads go on PC vs. phone?',
+    a: 'Every download lands in your built-in VaultHD Gallery first. Enable "Auto-save to my device" or click Save File to drop MP4s into your PC Downloads folder. On phones, tap Share to send the MP4 directly into Photos / Gallery.',
   },
 ];
 
@@ -154,31 +163,38 @@ export function MarketingSections() {
         </div>
       </section>
 
-      {/* Quality Matrix */}
+      {/* Pricing & Quality Matrix */}
       <section aria-labelledby="matrix-heading" className="surface-card overflow-hidden rounded-3xl">
         <div className="flex flex-col gap-2 border-b border-zinc-200/80 p-6 dark:border-white/10 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 id="matrix-heading" className="font-display text-xl font-bold">
-              Supported Quality Matrix
+              Transparent Per-Video Pricing & Quality Matrix
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Every video preset merges the best available audio stream via FFmpeg.
+              Start free with Audio, 144p, and 360p — pay only for HD, UHD, 2K, 4K, or MAX Audio via Razorpay.
             </p>
           </div>
           <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
             <Cpu className="h-3.5 w-3.5" />
-            Lossless FFmpeg Muxing
+            Secured by Razorpay
           </span>
         </div>
 
+        <div className="flex items-start gap-2.5 border-b border-amber-500/20 bg-amber-500/10 px-6 py-3 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+          <p>
+            <strong>Quality Disclaimer:</strong> {QUALITY_DISCLAIMER}
+          </p>
+        </div>
+
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[600px] text-left text-sm">
+          <table className="w-full min-w-[640px] text-left text-sm">
             <thead>
               <tr className="border-b border-zinc-200/80 text-xs uppercase tracking-wider text-zinc-500 dark:border-white/10">
-                <th className="px-6 py-3 font-semibold">Preset</th>
+                <th className="px-6 py-3 font-semibold">Tier</th>
                 <th className="px-6 py-3 font-semibold">Resolution</th>
-                <th className="px-6 py-3 font-semibold">Frame Rate</th>
-                <th className="px-6 py-3 font-semibold">Container / Codec</th>
+                <th className="px-6 py-3 font-semibold">Price / Video</th>
+                <th className="px-6 py-3 font-semibold">Format</th>
                 <th className="px-6 py-3 font-semibold">Best For</th>
               </tr>
             </thead>
@@ -191,10 +207,18 @@ export function MarketingSections() {
                   <td className="px-6 py-3.5 font-mono text-xs text-zinc-600 dark:text-zinc-300">
                     {row.res}
                   </td>
-                  <td className="px-6 py-3.5 font-mono text-xs text-zinc-600 dark:text-zinc-300">
-                    {row.fps}
+                  <td className="px-6 py-3.5">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-bold ${
+                        row.isFree
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                          : 'bg-brand-500/15 text-brand-600 dark:text-brand-300'
+                      }`}
+                    >
+                      {row.price}
+                    </span>
                   </td>
-                  <td className="px-6 py-3.5 font-mono text-xs text-brand-600 dark:text-brand-400">
+                  <td className="px-6 py-3.5 font-mono text-xs text-zinc-600 dark:text-zinc-300">
                     {row.codec}
                   </td>
                   <td className="px-6 py-3.5 text-xs text-zinc-600 dark:text-zinc-400">

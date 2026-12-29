@@ -70,21 +70,43 @@ export function detectUrlType(url: string): 'video' | 'playlist' | null {
   }
 }
 
+export const QUALITY_DISCLAIMER =
+  "You always receive up to the maximum resolution uploaded on YouTube for that video. If a video's highest available quality is 1080p and you select 4K, you will still receive only the 1080p version — selecting a higher tier does not upscale the video.";
+
 export const QUALITY_PRESET_OPTIONS: {
   value: QualityPreset;
   label: string;
   shortLabel: string;
   hint: string;
+  pricePaise: number;
+  priceLabel: string;
+  isFree: boolean;
 }[] = [
-  { value: 'max', label: 'MAX Quality', shortLabel: 'MAX', hint: 'Best 8K / 4K / HDR available' },
-  { value: '2160', label: '4K Ultra HD', shortLabel: '4K', hint: '2160p crisp cinema MP4' },
-  { value: '1440', label: '2K Quad HD', shortLabel: '2K', hint: '1440p sharp balanced size' },
-  { value: '1080p60', label: 'Full HD 60fps', shortLabel: '1080p60', hint: 'Silky smooth high framerate' },
-  { value: '1080', label: 'Full HD 1080p', shortLabel: '1080p', hint: 'Standard HD MP4' },
-  { value: '720', label: 'HD 720p', shortLabel: '720p', hint: 'Fast download, compact' },
-  { value: 'audio_mp3', label: 'MP3 Audio', shortLabel: 'MP3', hint: '320kbps studio audio' },
-  { value: 'audio_m4a', label: 'M4A Audio', shortLabel: 'M4A', hint: 'Original AAC audio stream' },
+  { value: 'max', label: 'MAX 4K+ Best Available', shortLabel: 'MAX 4K', hint: 'Best 8K / 4K / HDR available', pricePaise: 490, priceLabel: '₹4.90', isFree: false },
+  { value: '2160', label: '4K Ultra HD (2160p)', shortLabel: '4K', hint: '2160p crisp cinema MP4', pricePaise: 490, priceLabel: '₹4.90', isFree: false },
+  { value: '1440', label: '2K Quad HD (1440p)', shortLabel: '2K', hint: '1440p sharp balanced size', pricePaise: 390, priceLabel: '₹3.90', isFree: false },
+  { value: '1080p60', label: 'Full HD / UHD 60fps', shortLabel: '1080p60', hint: 'Silky smooth high framerate', pricePaise: 290, priceLabel: '₹2.90', isFree: false },
+  { value: '1080', label: 'Full HD / UHD (1080p)', shortLabel: '1080p', hint: 'Standard Full HD MP4', pricePaise: 290, priceLabel: '₹2.90', isFree: false },
+  { value: '720', label: 'HD (720p)', shortLabel: '720p', hint: 'Crisp HD download', pricePaise: 190, priceLabel: '₹1.90', isFree: false },
+  { value: '480', label: 'SD (480p)', shortLabel: '480p', hint: 'Standard definition', pricePaise: 100, priceLabel: '₹1', isFree: false },
+  { value: '360', label: '360p Standard', shortLabel: '360p', hint: 'Free mobile tier (closest to 340p)', pricePaise: 0, priceLabel: 'FREE', isFree: true },
+  { value: '144', label: '144p Data Saver', shortLabel: '144p', hint: 'Ultra-lightweight free video', pricePaise: 0, priceLabel: 'FREE', isFree: true },
+  { value: 'audio_mp3', label: 'MAX Audio (MP3 320k)', shortLabel: 'MAX MP3', hint: 'Studio 320kbps MP3 audio', pricePaise: 290, priceLabel: '₹2.90', isFree: false },
+  { value: 'audio_m4a', label: 'Audio Only (M4A)', shortLabel: 'Audio', hint: 'Free standard AAC audio', pricePaise: 0, priceLabel: 'FREE', isFree: true },
 ];
+
+export function getPresetMeta(preset: QualityPreset) {
+  return (
+    QUALITY_PRESET_OPTIONS.find((q) => q.value === preset) || QUALITY_PRESET_OPTIONS[0]
+  );
+}
+
+export function formatInrFromPaise(paise: number): string {
+  if (paise <= 0) return 'FREE';
+  const rupees = paise / 100;
+  if (paise % 100 === 0) return `₹${Math.round(rupees)}`;
+  return `₹${rupees.toFixed(2)}`;
+}
 
 export function isUhdQuality(height?: number | null): boolean {
   return (height ?? 0) >= 1440;

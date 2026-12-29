@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   Check,
   CheckSquare,
   ChevronDown,
@@ -9,11 +10,18 @@ import {
   Layers,
   ListChecks,
   Search,
+  ShieldCheck,
   Shuffle,
   Square,
   User,
 } from 'lucide-react';
-import { formatDuration, QUALITY_PRESET_OPTIONS } from '../lib/format';
+import {
+  formatDuration,
+  formatInrFromPaise,
+  getPresetMeta,
+  QUALITY_DISCLAIMER,
+  QUALITY_PRESET_OPTIONS,
+} from '../lib/format';
 import type { PlaylistItem, PlaylistMetadata, QualityPreset } from '../types';
 
 interface PlaylistStudioProps {
@@ -25,6 +33,7 @@ interface PlaylistStudioProps {
   ) => void;
   isEnqueuing: boolean;
   active?: boolean;
+  isOwner: boolean;
 }
 
 export function PlaylistStudio({
@@ -33,6 +42,7 @@ export function PlaylistStudio({
   onDownloadSelected,
   isEnqueuing,
   active = true,
+  isOwner,
 }: PlaylistStudioProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
     if (playlist.focused_video_id) {
@@ -66,6 +76,17 @@ export function PlaylistStudio({
     () => selectedItems.reduce((acc, i) => acc + (i.duration || 0), 0),
     [selectedItems]
   );
+
+  const selectedTotalPaise = useMemo(
+    () =>
+      selectedItems.reduce(
+        (acc, i) => acc + getPresetMeta(overrides[i.id] || globalQuality).pricePaise,
+        0
+      ),
+    [selectedItems, overrides, globalQuality]
+  );
+  const needsPayment = !isOwner && selectedTotalPaise > 0;
+  const totalPriceLabel = isOwner ? 'OWNER FREE' : formatInrFromPaise(selectedTotalPaise);
 
   const toggleItem = (id: string) => {
     setSelectedIds((prev) => {
@@ -195,7 +216,7 @@ export function PlaylistStudio({
                 >
                   {QUALITY_PRESET_OPTIONS.map((q) => (
                     <option key={q.value} value={q.value}>
-                      {q.label}
+                      {q.label} ({isOwner ? 'FREE' : q.priceLabel})
                     </option>
                   ))}
                 </select>
@@ -203,6 +224,12 @@ export function PlaylistStudio({
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Source Quality Notice */}
+        <div className="flex items-start gap-2.5 border-b border-amber-500/20 bg-amber-500/10 px-5 py-2.5 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200 sm:px-7">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+          <p>{QUALITY_DISCLAIMER}</p>
         </div>
 
         {/* Selection Toolbar */}
@@ -359,7 +386,7 @@ export function PlaylistStudio({
                       >
                         {QUALITY_PRESET_OPTIONS.map((q) => (
                           <option key={q.value} value={q.value}>
-                            {q.shortLabel}
+                            {q.shortLabel} · {isOwner ? 'FREE' : q.priceLabel}
                           </option>
                         ))}
                       </select>
@@ -405,7 +432,16 @@ export function PlaylistStudio({
                         : `${selectedItems.length} video${selectedItems.length > 1 ? 's' : ''} selected`}
                     </p>
                     <p className="text-[11px] text-zinc-400">
-                      {formatDuration(selectedDuration)} runtime · {globalQuality.toUpperCase()} preset
+                      {formatDuration(selectedDuration)} runtime ·{' '}
+                      <span
+                        className={
+                          isOwner || selectedTotalPaise <= 0
+                            ? 'font-semibold text-emerald-400'
+                            : 'font-semibold text-amber-400'
+                        }
+                      >
+                        {totalPriceLabel}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -422,12 +458,29 @@ export function PlaylistStudio({
                     type="button"
                     disabled={isEnqueuing}
                     onClick={triggerBatch}
-                    className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand-500 to-gold-500 px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-brand-500/30 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60 sm:text-sm"
+                    className={`flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold text-white shadow-lg transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60 sm:text-sm ${
+                      needsPayment
+                        ? 'bg-gradient-to-r from-brand-500 to-gold-500 shadow-brand-500/30'
+                        : 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-emerald-500/30'
+                    }`}
                   >
-                    <Download className="h-4 w-4" />
-                    <span>
-                      Download {selectedItems.length === playlist.item_count ? 'All' : 'Selected'}
-                    </span>
+                    {needsPayment ? (
+                      <>
+                        <ShieldCheck className="h-4 w-4" />
+                        <span>Pay {totalPriceLabel} & Download</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-4 w-4" />
+                        <span>
+                          {isOwner
+                            ? `Owner Free (${selectedItems.length})`
+                            : `Download ${
+                                selectedItems.length === playlist.item_count ? 'All' : 'Selected'
+                              } FREE`}
+                        </span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>

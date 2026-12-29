@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -57,6 +58,35 @@ def init_db() -> None:
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_gallery_playlist ON gallery_items(playlist_id)"
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS payment_orders (
+                    order_id TEXT PRIMARY KEY,
+                    provider TEXT NOT NULL,
+                    provider_order_id TEXT,
+                    amount_inr REAL NOT NULL,
+                    amount_paise INTEGER NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'INR',
+                    item_count INTEGER NOT NULL,
+                    items_fingerprint TEXT NOT NULL,
+                    items_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'created',
+                    receipt_token TEXT,
+                    provider_payment_id TEXT,
+                    created_at TEXT NOT NULL,
+                    paid_at TEXT,
+                    used_at TEXT
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS admin_sessions (
+                    token TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL
+                )
+                """
             )
             conn.commit()
         finally:
@@ -263,3 +293,202 @@ def get_gallery_stats() -> dict[str, Any]:
         "total_duration_seconds": total_duration,
         "resolution_breakdown": breakdown,
     }
+
+
+def create_payment_order_record(
+    *,
+    order_id: str,
+    amount_paise: int,
+    items: list[dict[str, Any]],
+    batch_name: str | None = None,
+) -> dict[str, Any]:
+    now = utc_now_iso()
+    record = {
+        "order_id": order_id,
+        "provider": "razorpay",
+        "provider_order_id": order_id,
+        "amount_inr": round(amount_paise / 100.0, 2),
+        "amount_paise": int(amount_paise),
+        "currency": "INR",
+        "item_count": len(items),
+        "items_fingerprint": (batch_name or "")[:120],
+        "items_json": json.dumps(items),
+        "status": "created",
+        "created_at": now,
+    }
+    return create_payment_order(record)
+
+
+def get_payment_order_record(order_id: str) -> dict[str, Any] | None:
+    row = get_payment_order(order_id)
+    if not row:
+        return None
+    try:
+        items = json.loads(row.get("items_json") or "[]")
+    except Exception:
+        items = []
+    return {**row, "items": items, "batch_name": row.get("items_fingerprint") or None}
+
+
+def mark_payment_order_paid(order_id: str, payment_id: str) -> bool:
+    """Atomically mark a created order as paid. Returns False if already fulfilled."""
+    now = utc_now_iso()
+    with _lock:
+        conn = _connect()
+        try:
+            cursor = conn.execute(
+                """
+                UPDATE payment_orders
+                SET status = 'paid', provider_payment_id = ?, paid_at = ?, used_at = ?
+                WHERE order_id = ? AND status = 'created'
+                """,
+                (payment_id, now, now, order_id),
+            )
+            conn.commit()
+            return cursor.rowcount == 1
+        finally:
+            conn.close()
+
+
+def create_payment_order(order: dict[str, Any]) -> dict[str, Any]:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                """
+                INSERT INTO payment_orders (
+                    order_id, provider, provider_order_id, amount_inr, amount_paise,
+                    currency, item_count, items_fingerprint, items_json, status, created_at
+                ) VALUES (
+                    :order_id, :provider, :provider_order_id, :amount_inr, :amount_paise,
+                    :currency, :item_count, :items_fingerprint, :items_json, :status, :created_at
+                )
+                """,
+                order,
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM payment_orders WHERE order_id = ?", (order["order_id"],)
+            ).fetchone()
+            return dict(row)
+        finally:
+            conn.close()
+
+
+def get_payment_order(order_id: str) -> dict[str, Any] | None:
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM payment_orders WHERE order_id = ?", (order_id,)
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def mark_order_paid(
+    order_id: str, receipt_token: str, provider_payment_id: str
+) -> dict[str, Any] | None:
+    now = utc_now_iso()
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                """
+                UPDATE payment_orders
+                SET status = 'paid', receipt_token = ?, provider_payment_id = ?, paid_at = ?
+                WHERE order_id = ?
+                """,
+                (receipt_token, provider_payment_id, now, order_id),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM payment_orders WHERE order_id = ?", (order_id,)
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def consume_receipt_token(receipt_token: str, expected_fingerprint: str) -> bool:
+    """Verify receipt is paid, matches the requested items, and has not been consumed."""
+    if not receipt_token:
+        return False
+    now = utc_now_iso()
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT order_id, status, used_at, items_fingerprint FROM payment_orders WHERE receipt_token = ?",
+                (receipt_token,),
+            ).fetchone()
+            if not row:
+                return False
+            if row["status"] != "paid" or row["used_at"] is not None:
+                return False
+            if row["items_fingerprint"] != expected_fingerprint:
+                return False
+            conn.execute(
+                "UPDATE payment_orders SET used_at = ? WHERE order_id = ?",
+                (now, row["order_id"]),
+            )
+            conn.commit()
+            return True
+        finally:
+            conn.close()
+
+
+def get_revenue_stats() -> dict[str, Any]:
+    with _lock:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                "SELECT COUNT(*) AS paid_orders, COALESCE(SUM(amount_inr), 0) AS total_revenue, COALESCE(SUM(item_count), 0) AS paid_videos FROM payment_orders WHERE status = 'paid'"
+            ).fetchone()
+            return {
+                "paid_orders": int(rows["paid_orders"] or 0),
+                "total_revenue_inr": round(float(rows["total_revenue"] or 0), 2),
+                "paid_videos": int(rows["paid_videos"] or 0),
+            }
+        finally:
+            conn.close()
+
+
+def save_admin_session(token: str) -> None:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO admin_sessions (token, created_at) VALUES (?, ?)",
+                (token, utc_now_iso()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def has_admin_session(token: str | None) -> bool:
+    if not token:
+        return False
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT 1 FROM admin_sessions WHERE token = ?", (token,)
+            ).fetchone()
+            return bool(row)
+        finally:
+            conn.close()
+
+
+def delete_admin_session(token: str | None) -> None:
+    if not token:
+        return
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute("DELETE FROM admin_sessions WHERE token = ?", (token,))
+            conn.commit()
+        finally:
+            conn.close()

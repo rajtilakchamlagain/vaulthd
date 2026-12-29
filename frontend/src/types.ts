@@ -6,6 +6,8 @@ export type QualityPreset =
   | '1080'
   | '720'
   | '480'
+  | '360'
+  | '144'
   | 'audio_mp3'
   | 'audio_m4a';
 
@@ -25,6 +27,39 @@ export interface FormatOption {
   filesize_bytes?: number | null;
   is_best: boolean;
   badge?: string | null;
+  price_paise?: number;
+  price_label?: string;
+  is_free?: boolean;
+  exceeds_source?: boolean;
+}
+
+export interface PricingTier {
+  preset: QualityPreset;
+  label: string;
+  short_label: string;
+  price_paise: number;
+  price_label: string;
+  is_free: boolean;
+  note: string;
+}
+
+export interface PricingResponse {
+  currency: string;
+  payments_enabled: boolean;
+  razorpay_configured: boolean;
+  disclaimer: string;
+  tiers: PricingTier[];
+}
+
+export interface CreateOrderResponse {
+  payment_required: boolean;
+  reason?: string | null;
+  order_id?: string;
+  key_id?: string;
+  amount_paise: number;
+  amount_label: string;
+  currency: string;
+  disclaimer: string;
 }
 
 export interface VideoMetadata {

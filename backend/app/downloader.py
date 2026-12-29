@@ -27,6 +27,7 @@ from .models import (
     QualityPreset,
     VideoMetadata,
 )
+from .pricing import get_tier
 from .utils import (
     classify_youtube_url,
     extract_video_id_hint,
@@ -41,12 +42,14 @@ QUALITY_LABELS: dict[QualityPreset, str] = {
     "max": "MAX Best Available",
     "2160": "4K Ultra HD (2160p)",
     "1440": "2K Quad HD (1440p)",
-    "1080p60": "Full HD 1080p60",
-    "1080": "Full HD (1080p)",
+    "1080p60": "UHD / Full HD 1080p60",
+    "1080": "UHD / Full HD (1080p)",
     "720": "HD (720p)",
     "480": "SD (480p)",
-    "audio_mp3": "Audio MP3 (320kbps)",
-    "audio_m4a": "Audio M4A (Best)",
+    "360": "360p (Free)",
+    "144": "144p (Free)",
+    "audio_mp3": "MAX Audio MP3 (320kbps)",
+    "audio_m4a": "Audio M4A (Free)",
 }
 
 
@@ -164,6 +167,7 @@ def _build_format_options(info: dict[str, Any]) -> tuple[list[FormatOption], int
         fps = int(round(best_overall.get("fps") or 0))
         hdr_flag = "HDR" in (best_overall.get("dynamic_range") or "").upper()
         vcodec_name = normalize_codec(best_overall.get("vcodec"))
+        max_tier = get_tier("max")
         options.append(
             FormatOption(
                 id="preset_max",
@@ -181,16 +185,22 @@ def _build_format_options(info: dict[str, Any]) -> tuple[list[FormatOption], int
                 filesize_bytes=estimate_total_size(best_overall),
                 is_best=True,
                 badge="BEST AVAILABLE",
+                price_paise=max_tier["price_paise"],
+                price_label=max_tier["price_label"],
+                is_free=max_tier["is_free"],
+                exceeds_source=False,
             )
         )
 
     preset_targets: list[tuple[QualityPreset, int, int | None, str | None]] = [
-        ("2160", 2160, None, "ULTRA HD"),
-        ("1440", 1440, None, "QUAD HD"),
-        ("1080p60", 1080, 48, "SMOOTH 60FPS"),
-        ("1080", 1080, None, "FULL HD"),
+        ("2160", 2160, None, "4K ULTRA HD"),
+        ("1440", 1440, None, "2K QUAD HD"),
+        ("1080p60", 1080, 48, "UHD 60FPS"),
+        ("1080", 1080, None, "UHD / 1080P"),
         ("720", 720, None, "HD"),
-        ("480", 480, None, "LIGHTWEIGHT"),
+        ("480", 480, None, "SD"),
+        ("360", 360, None, "FREE"),
+        ("144", 144, None, "FREE"),
     ]
 
     seen_sig: set[tuple[int, int]] = set()
@@ -202,7 +212,6 @@ def _build_format_options(info: dict[str, Any]) -> tuple[list[FormatOption], int
             and (min_fps is None or float(f.get("fps") or 0) >= min_fps)
         ]
         if not candidates and target_h == 1080 and min_fps is None:
-            # Nearest fallback around 1080
             candidates = [f for f in video_formats if 900 <= int(f.get("height") or 0) <= 1080]
         if not candidates:
             continue
@@ -211,7 +220,6 @@ def _build_format_options(info: dict[str, Any]) -> tuple[list[FormatOption], int
         ch = int(chosen.get("height") or 0)
         cfps = int(round(chosen.get("fps") or 0))
         sig = (ch, 60 if cfps >= 48 else 30)
-        # Skip duplicate 1080p60 / 1080p card if only 60fps exists and we already added 1080p60
         if preset_name == "1080" and sig in seen_sig:
             continue
         seen_sig.add(sig)
@@ -219,6 +227,7 @@ def _build_format_options(info: dict[str, Any]) -> tuple[list[FormatOption], int
         cw = int(chosen.get("width") or 0)
         hdr_flag = "HDR" in (chosen.get("dynamic_range") or "").upper()
         vcodec_name = normalize_codec(chosen.get("vcodec"))
+        tier = get_tier(preset_name)
 
         options.append(
             FormatOption(
@@ -237,35 +246,47 @@ def _build_format_options(info: dict[str, Any]) -> tuple[list[FormatOption], int
                 filesize_bytes=estimate_total_size(chosen),
                 is_best=False,
                 badge=badge,
+                price_paise=tier["price_paise"],
+                price_label=tier["price_label"],
+                is_free=tier["is_free"],
+                exceeds_source=bool(max_height and target_h > max_height),
             )
         )
 
-    # Audio-only options
+    # Audio-only options: M4A standard = FREE, MP3 320kbps MAX quality = ₹2.90
     mp3_size = int((320 * 1000 / 8) * duration) if duration else audio_size
+    mp3_tier = get_tier("audio_mp3")
+    m4a_tier = get_tier("audio_m4a")
     options.append(
         FormatOption(
             id="preset_audio_mp3",
             preset="audio_mp3",
-            label="Audio MP3 · 320kbps",
+            label="MAX Audio · MP3 320kbps",
             sublabel="Studio bitrate · Universal playback · MP3",
             kind="audio",
             ext="mp3",
             acodec="MP3",
             filesize_bytes=mp3_size,
-            badge="AUDIO",
+            badge="MAX AUDIO",
+            price_paise=mp3_tier["price_paise"],
+            price_label=mp3_tier["price_label"],
+            is_free=mp3_tier["is_free"],
         )
     )
     options.append(
         FormatOption(
             id="preset_audio_m4a",
             preset="audio_m4a",
-            label="Audio M4A · Original",
-            sublabel="AAC / Lossless stream copy · M4A",
+            label="Audio Only · M4A Standard",
+            sublabel="AAC stream copy · Lightweight audio · M4A",
             kind="audio",
             ext="m4a",
             acodec="AAC",
             filesize_bytes=audio_size,
-            badge="AUDIO",
+            badge="FREE AUDIO",
+            price_paise=m4a_tier["price_paise"],
+            price_label=m4a_tier["price_label"],
+            is_free=m4a_tier["is_free"],
         )
     )
 

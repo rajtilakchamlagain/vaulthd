@@ -44,6 +44,23 @@ export function VideoPlayerModal({
   const handleShareOrSave = async () => {
     if (!item) return;
     if (navigator.share) {
+      // Try real file sharing first for one-tap "Save Video → Photos/Gallery" on phones
+      if (item.filesize_bytes <= 50 * 1024 * 1024 && typeof navigator.canShare === 'function') {
+        try {
+          onNotify('Preparing file to share…');
+          const res = await fetch(item.download_url);
+          const blob = await res.blob();
+          const mime =
+            blob.type || (item.media_type === 'audio' ? 'audio/mpeg' : 'video/mp4');
+          const file = new File([blob], item.filename, { type: mime });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({ title: item.title, files: [file] });
+            return;
+          }
+        } catch {
+          // Fall through to URL share or normal browser download
+        }
+      }
       try {
         await navigator.share({
           title: item.title,
@@ -52,7 +69,7 @@ export function VideoPlayerModal({
         });
         return;
       } catch {
-        // User cancelled or share unsupported for URL
+        // User cancelled or share unsupported
       }
     }
     triggerBrowserDownload(item.download_url, item.filename);

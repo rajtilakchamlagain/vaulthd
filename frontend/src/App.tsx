@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
-import { api } from './lib/api';
+import { api, type DownloadPayload } from './lib/api';
+import { triggerBrowserDownload } from './lib/format';
 import { Navbar, ToastContainer } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
 import { VideoStudio } from './components/VideoStudio';
@@ -8,7 +9,16 @@ import { PlaylistStudio } from './components/PlaylistStudio';
 import { GalleryView } from './components/GalleryView';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { QueueDrawer } from './components/QueueDrawer';
+import { OwnerAccessModal } from './components/OwnerAccessModal';
 import { MarketingSections } from './components/MarketingSections';
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => {
+      open: () => void;
+    };
+  }
+}
 import type {
   ActiveTab,
   DownloadTask,
@@ -56,6 +66,19 @@ export default function App() {
 
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [ffmpegAvailable, setFfmpegAvailable] = useState<boolean | null>(null);
+  const [adminConfigured, setAdminConfigured] = useState<boolean | null>(null);
+  const [adminKey, setAdminKey] = useState<string>(() => localStorage.getItem('vaulthd-owner-key') || '');
+  const [ownerModalOpen, setOwnerModalOpen] = useState(false);
+  const [autoSaveToDevice, setAutoSaveToDevice] = useState<boolean>(() => {
+    return localStorage.getItem('vaulthd-auto-save') === 'true';
+  });
+  const autoSaveRef = useRef(autoSaveToDevice);
+  useEffect(() => {
+    autoSaveRef.current = autoSaveToDevice;
+    localStorage.setItem('vaulthd-auto-save', autoSaveToDevice ? 'true' : 'false');
+  }, [autoSaveToDevice]);
+
+  const isOwner = Boolean(adminKey);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastTimers = useRef<number[]>([]);
@@ -102,6 +125,7 @@ export default function App() {
       .then((res) => {
         setBackendOnline(true);
         setFfmpegAvailable(res.ffmpeg_available);
+        setAdminConfigured(Boolean(res.admin_bypass_configured));
         refreshGallery();
 
         cleanupEvents = api.subscribeEvents({
@@ -118,6 +142,9 @@ export default function App() {
           onGalleryUpdated: (item) => {
             refreshGallery();
             pushToast('success', 'Saved to Gallery', `${item.title} (${item.quality_label})`);
+            if (autoSaveRef.current) {
+              triggerBrowserDownload(item.download_url, item.filename);
+            }
           },
           onTasksCleared: () => {
             setTasks((prev) =>
@@ -172,25 +199,99 @@ export default function App() {
     }
   };
 
-  const handleDownloadVideo = async (quality: QualityPreset, video: VideoMetadata) => {
+  const handleUnlockOwner = (key: string) => {
+    setAdminKey(key);
+    localStorage.setItem('vaulthd-owner-key', key);
+    pushToast('success', 'Owner Free Access unlocked', 'All HD, 4K & MAX Audio tiers are now free for you.');
+  };
+
+  const handleLockOwner = () => {
+    setAdminKey('');
+    localStorage.removeItem('vaulthd-owner-key');
+    pushToast('info', 'Owner Mode locked', 'Public Razorpay pricing view restored.');
+  };
+
+  const processDownloadWithRazorpay = async (
+    items: DownloadPayload[],
+    batchName: string,
+    successTitle: string,
+    successDesc?: string
+  ) => {
     setIsEnqueuing(true);
     try {
-      await api.enqueueDownload({
-        url: video.url,
-        title: video.title,
-        channel: video.channel,
-        thumbnail: video.thumbnail,
-        duration: video.duration,
-        video_id: video.id,
-        quality,
+      const order = await api.createPaymentOrder(items, batchName, adminKey || undefined);
+
+      if (!order.payment_required) {
+        if (items.length === 1) {
+          await api.enqueueDownload(items[0], adminKey || undefined);
+        } else {
+          await api.enqueueBatch(items, batchName, adminKey || undefined);
+        }
+        setQueueOpen(true);
+        pushToast('info', successTitle, successDesc);
+        return;
+      }
+
+      if (!window.Razorpay) {
+        throw new Error('Razorpay Checkout SDK failed to load. Please refresh and check your connection.');
+      }
+
+      const rzp = new window.Razorpay({
+        key: order.key_id,
+        amount: order.amount_paise,
+        currency: order.currency,
+        name: 'VaultHD',
+        description: `${items.length} video${items.length > 1 ? 's' : ''} · ${order.amount_label} (up to original YouTube max quality)`,
+        order_id: order.order_id,
+        theme: { color: '#f43f5e' },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            await api.verifyPayment(response);
+            setQueueOpen(true);
+            pushToast('success', 'Payment verified!', `${successTitle} started.`);
+          } catch (err) {
+            pushToast(
+              'error',
+              'Verification failed',
+              err instanceof Error ? err.message : 'Please contact support with your Payment ID.'
+            );
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            pushToast('info', 'Checkout cancelled', 'No amount was charged.');
+          },
+        },
       });
-      setQueueOpen(true);
-      pushToast('info', 'Added to Download Queue', video.title);
+      rzp.open();
     } catch (err) {
-      pushToast('error', 'Download failed', err instanceof Error ? err.message : undefined);
+      pushToast('error', 'Checkout error', err instanceof Error ? err.message : undefined);
     } finally {
       setIsEnqueuing(false);
     }
+  };
+
+  const handleDownloadVideo = async (quality: QualityPreset, video: VideoMetadata) => {
+    await processDownloadWithRazorpay(
+      [
+        {
+          url: video.url,
+          title: video.title,
+          channel: video.channel,
+          thumbnail: video.thumbnail,
+          duration: video.duration,
+          video_id: video.id,
+          quality,
+        },
+      ],
+      video.title,
+      'Added to Download Queue',
+      video.title
+    );
   };
 
   const handleDownloadPlaylistSelected = async (
@@ -198,33 +299,22 @@ export default function App() {
     playlist: PlaylistMetadata
   ) => {
     if (items.length === 0) return;
-    setIsEnqueuing(true);
-    try {
-      await api.enqueueBatch(
-        items.map(({ item, quality }) => ({
-          url: item.url,
-          title: item.title,
-          channel: item.channel || playlist.channel,
-          thumbnail: item.thumbnail,
-          duration: item.duration,
-          video_id: item.id,
-          quality,
-          playlist_id: playlist.id,
-          playlist_title: playlist.title,
-        })),
-        playlist.title
-      );
-      setQueueOpen(true);
-      pushToast(
-        'info',
-        `Queued ${items.length} video${items.length > 1 ? 's' : ''}`,
-        `From "${playlist.title}"`
-      );
-    } catch (err) {
-      pushToast('error', 'Batch queue failed', err instanceof Error ? err.message : undefined);
-    } finally {
-      setIsEnqueuing(false);
-    }
+    await processDownloadWithRazorpay(
+      items.map(({ item, quality }) => ({
+        url: item.url,
+        title: item.title,
+        channel: item.channel || playlist.channel,
+        thumbnail: item.thumbnail,
+        duration: item.duration,
+        video_id: item.id,
+        quality,
+        playlist_id: playlist.id,
+        playlist_title: playlist.title,
+      })),
+      playlist.title,
+      `Queued ${items.length} video${items.length > 1 ? 's' : ''}`,
+      `From "${playlist.title}"`
+    );
   };
 
   const handleCancelTask = async (taskId: string) => {
@@ -311,6 +401,8 @@ export default function App() {
           darkMode={darkMode}
           onToggleTheme={() => setDarkMode((d) => !d)}
           backendOnline={backendOnline}
+          isOwner={isOwner}
+          onOpenOwnerModal={() => setOwnerModalOpen(true)}
         />
 
         <main>
@@ -334,6 +426,9 @@ export default function App() {
                 defaultQuality={defaultQuality}
                 onDownload={handleDownloadVideo}
                 isEnqueuing={isEnqueuing}
+                isOwner={isOwner}
+                autoSaveToDevice={autoSaveToDevice}
+                onToggleAutoSave={setAutoSaveToDevice}
               />
             )}
 
@@ -344,6 +439,7 @@ export default function App() {
                 onDownloadSelected={handleDownloadPlaylistSelected}
                 isEnqueuing={isEnqueuing}
                 active={activeTab === 'discover'}
+                isOwner={isOwner}
               />
             )}
 
@@ -380,6 +476,15 @@ export default function App() {
           onToggleFavorite={handleToggleFavorite}
           onDelete={handleDeleteGalleryItem}
           onNotify={(title, desc) => pushToast('info', title, desc)}
+        />
+
+        <OwnerAccessModal
+          open={ownerModalOpen}
+          onClose={() => setOwnerModalOpen(false)}
+          isOwner={isOwner}
+          adminConfigured={adminConfigured}
+          onUnlock={handleUnlockOwner}
+          onLock={handleLockOwner}
         />
 
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />

@@ -1,8 +1,10 @@
 import type {
+  CreateOrderResponse,
   DownloadTask,
   GalleryItem,
   GalleryStats,
   InspectResult,
+  PricingResponse,
   QualityPreset,
 } from '../types';
 
@@ -11,6 +13,9 @@ export interface HealthResponse {
   service: string;
   ffmpeg_available: boolean;
   yt_dlp_ready: boolean;
+  payments_enabled?: boolean;
+  razorpay_configured?: boolean;
+  admin_bypass_configured?: boolean;
 }
 
 export interface DownloadPayload {
@@ -48,6 +53,47 @@ export const api = {
     return requestJson<HealthResponse>('/api/health');
   },
 
+  getPricing(): Promise<PricingResponse> {
+    return requestJson<PricingResponse>('/api/pricing');
+  },
+
+  verifyAdminKey(key: string): Promise<{ verified: boolean; message: string }> {
+    return requestJson('/api/admin/verify', {
+      method: 'POST',
+      body: JSON.stringify({ key }),
+    });
+  },
+
+  createPaymentOrder(
+    items: DownloadPayload[],
+    batchName?: string,
+    adminKey?: string
+  ): Promise<CreateOrderResponse> {
+    return requestJson<CreateOrderResponse>('/api/payments/create-order', {
+      method: 'POST',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+      body: JSON.stringify({ items, batch_name: batchName }),
+    });
+  },
+
+  verifyPayment(payload: {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+  }): Promise<{
+    verified: boolean;
+    order_id: string;
+    payment_id: string;
+    batch_id?: string | null;
+    count: number;
+    tasks: DownloadTask[];
+  }> {
+    return requestJson('/api/payments/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   inspect(url: string): Promise<InspectResult> {
     return requestJson<InspectResult>('/api/inspect', {
       method: 'POST',
@@ -55,20 +101,26 @@ export const api = {
     });
   },
 
-  enqueueDownload(payload: DownloadPayload): Promise<DownloadTask> {
+  enqueueDownload(payload: DownloadPayload, adminKey?: string): Promise<DownloadTask> {
     return requestJson<DownloadTask>('/api/downloads', {
       method: 'POST',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
       body: JSON.stringify(payload),
     });
   },
 
-  enqueueBatch(items: DownloadPayload[], batchName?: string): Promise<{
+  enqueueBatch(
+    items: DownloadPayload[],
+    batchName?: string,
+    adminKey?: string
+  ): Promise<{
     batch_id: string;
     count: number;
     tasks: DownloadTask[];
   }> {
     return requestJson('/api/downloads/batch', {
       method: 'POST',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
       body: JSON.stringify({ items, batch_name: batchName }),
     });
   },
